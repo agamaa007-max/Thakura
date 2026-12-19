@@ -1,0 +1,167 @@
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import { formatCurrency, formatDate } from './formatters.js';
+
+export function downloadInvoicePdf(invoice, organization = {}) {
+  const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+
+  // Brand header bar
+  doc.setFillColor(20, 45, 78);
+  doc.rect(0, 0, pageWidth, 84, 'F');
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(22);
+  doc.setFont('helvetica', 'bold');
+  doc.text('THAKURA', 40, 44);
+  doc.setFontSize(9);
+  doc.setFont('helvetica', 'normal');
+  doc.text('INVOICE', 40, 62);
+
+  doc.setFontSize(18);
+  doc.setFont('helvetica', 'bold');
+  doc.text(invoice.invoice_number || 'INV', pageWidth - 40, 44, { align: 'right' });
+  doc.setFontSize(9);
+  doc.setFont('helvetica', 'normal');
+  doc.text(`Status: ${String(invoice.status || 'draft').toUpperCase()}`, pageWidth - 40, 62, { align: 'right' });
+
+  // From / Bill To
+  doc.setTextColor(23, 43, 77);
+  doc.setFontSize(9);
+  doc.setFont('helvetica', 'bold');
+  doc.text('FROM', 40, 118);
+  doc.text('BILL TO', 300, 118);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10);
+  const fromLines = [
+    organization.name || 'Your Organization',
+    organization.address_line1,
+    [organization.city, organization.state, organization.postal_code].filter(Boolean).join(', '),
+    organization.email,
+    organization.tax_id ? `Tax ID: ${organization.tax_id}` : null,
+  ].filter(Boolean);
+  doc.text(fromLines, 40, 134);
+
+  const cust = invoice.customers || {};
+  const toLines = [
+    cust.name || 'Customer',
+    cust.billing_address_line1,
+    [cust.billing_city, cust.billing_state, cust.billing_postal_code].filter(Boolean).join(', '),
+    cust.email,
+  ].filter(Boolean);
+  doc.text(toLines, 300, 134);
+
+  // Dates strip
+  doc.setFillColor(245, 247, 250);
+  doc.roundedRect(40, 210, pageWidth - 80, 44, 6, 6, 'F');
+  doc.setFontSize(8);
+  doc.setTextColor(94, 108, 132);
+  doc.text('ISSUE DATE', 56, 228);
+  doc.text('DUE DATE', 190, 228);
+  doc.text('CURRENCY', 320, 228);
+  doc.text('AMOUNT DUE', pageWidth - 56, 228, { align: 'right' });
+
+  doc.setFontSize(10);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(23, 43, 77);
+  doc.text(formatDate(invoice.issue_date), 56, 244);
+  doc.text(formatDate(invoice.due_date), 190, 244);
+  doc.text(invoice.currency || 'USD', 320, 244);
+  doc.setTextColor(23, 107, 82);
+  doc.text(formatCurrency(invoice.balance_due ?? invoice.total_amount, invoice.currency), pageWidth - 56, 244, { align: 'right' });
+
+  // Items table
+  const items = invoice.invoice_items || [];
+  autoTable(doc, {
+    startY: 274,
+    margin: { left: 40, right: 40 },
+    head: [['Description', 'Qty', 'Unit Price', 'Tax %', 'Line Total']],
+    body: items.map((item) => [
+      item.description,
+      String(item.quantity),
+      formatCurrency(item.unit_price, invoice.currency),
+      `${Number(item.tax_rate || 0)}%`,
+      formatCurrency(item.line_total, invoice.currency),
+    ]),
+    headStyles: { fillColor: [20, 45, 78], textColor: 255, fontSize: 9 },
+    bodyStyles: { fontSize: 9, textColor: [23, 43, 77] },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
+    columnStyles: {
+      1: { halign: 'right' },
+      2: { halign: 'right' },
+      3: { halign: 'right' },
+      4: { halign: 'right' },
+    },
+  });
+
+  const finalY = doc.lastAutoTable.finalY + 24;
+  const labelX = pageWidth - 190;
+  const valueX = pageWidth - 40;
+
+  doc.setFontSize(10);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(94, 108, 132);
+  doc.text('Subtotal', labelX, finalY);
+  doc.text('Tax', labelX, finalY + 18);
+  doc.text('Discount', labelX, finalY + 36);
+  doc.setTextColor(23, 43, 77);
+  doc.text(formatCurrency(invoice.subtotal, invoice.currency), valueX, finalY, { align: 'right' });
+  doc.text(formatCurrency(invoice.tax_amount, invoice.currency), valueX, finalY + 18, { align: 'right' });
+  doc.text(`-${formatCurrency(invoice.discount_amount, invoice.currency)}`, valueX, finalY + 36, { align: 'right' });
+
+  doc.setDrawColor(226, 232, 240);
+  doc.line(labelX, finalY + 46, valueX, finalY + 46);
+  doc.setFontSize(12);
+  doc.setFont('helvetica', 'bold');
+  doc.text('Grand Total', labelX, finalY + 64);
+  doc.setTextColor(23, 107, 82);
+  doc.text(formatCurrency(invoice.total_amount, invoice.currency), valueX, finalY + 64, { align: 'right' });
+
+  if (invoice.payment_instructions || invoice.notes) {
+    doc.setFontSize(9);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(23, 43, 77);
+    doc.text('Payment Instructions & Notes', 40, finalY + 100);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(94, 108, 132);
+    const noteText = [invoice.payment_instructions, invoice.notes].filter(Boolean).join('\n\n');
+    doc.text(doc.splitTextToSize(noteText, pageWidth - 80), 40, finalY + 116);
+  }
+
+  doc.setFontSize(8);
+  doc.setTextColor(148, 163, 184);
+  doc.text('Generated by Thakura Financial Operations Platform', pageWidth / 2, 812, { align: 'center' });
+
+  doc.save(`${invoice.invoice_number || 'invoice'}.pdf`);
+}
+
+export function downloadReportPdf(report, organizationName = 'Thakura Organization') {
+  const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+  const title = report.type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+
+  doc.setFillColor(20, 45, 78);
+  doc.rect(0, 0, doc.internal.pageSize.getWidth(), 68, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(16);
+  doc.setFont('helvetica', 'bold');
+  doc.text(`${title} Report`, 40, 34);
+  doc.setFontSize(9);
+  doc.setFont('helvetica', 'normal');
+  doc.text(`${organizationName} • Generated ${new Date().toISOString().slice(0, 10)}`, 40, 52);
+
+  doc.setTextColor(94, 108, 132);
+  doc.setFontSize(9);
+  doc.text(doc.splitTextToSize(report.basisNote || '', 515), 40, 92);
+
+  autoTable(doc, {
+    startY: 118,
+    margin: { left: 40, right: 40 },
+    head: [report.columns.map((c) => c.label)],
+    body: report.rows.map((r) => report.columns.map((c) => String(r[c.key] ?? ''))),
+    headStyles: { fillColor: [23, 107, 82], textColor: 255, fontSize: 8.5 },
+    bodyStyles: { fontSize: 8.5, textColor: [23, 43, 77] },
+  });
+
+  doc.save(`thakura-${report.type}-report.pdf`);
+}
