@@ -2,6 +2,7 @@
   "name": "thakura",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "Thakura — AI-Powered Financial Operations SaaS Platform",
   "scripts": {
     "install:all": "npm --prefix backend install && npm --prefix frontend install",

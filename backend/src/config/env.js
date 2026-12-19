@@ -10,10 +10,16 @@ const parseList = (value, fallback) => {
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: Number(process.env.PORT || 4000),
-  corsOrigins: parseList(process.env.CORS_ORIGINS, [
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
-  ]),
+  corsOrigins: [
+    ...parseList(process.env.CORS_ORIGINS, [
+      'http://localhost:5173',
+      'http://127.0.0.1:5173',
+    ]),
+    ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : []),
+    ...(process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? [`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`]
+      : []),
+  ],
   supabaseUrl: process.env.SUPABASE_URL || '',
   supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
